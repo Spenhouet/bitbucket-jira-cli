@@ -83,6 +83,24 @@ class JiraClient(BaseAsyncClient):
     async def edit_issue(self, key: str, body: dict[str, Any]) -> None:
         await self.request("PUT", f"/issue/{key}", json=body)
 
+    async def bulk_move_issues(
+        self, target_to_sources: dict[str, dict[str, Any]], *, notify: bool = True
+    ) -> str:
+        """Start a bulk move (new project, issue type or parent) and return its task id.
+
+        Each key of ``target_to_sources`` is ``"PROJECT,ISSUETYPE_ID"`` or
+        ``"PROJECT,ISSUETYPE_ID,PARENT"``; turning notifications off needs admin rights.
+        """
+        body = {
+            "sendBulkNotification": notify,
+            "targetToSourcesMapping": target_to_sources,
+        }
+        response = await self.request("POST", "/bulk/issues/move", json=body)
+        return str(response.json()["taskId"])
+
+    async def get_bulk_task(self, task_id: str) -> dict[str, Any]:
+        return await self.get_json(f"/bulk/queue/{task_id}")
+
     async def search(
         self, jql: str, *, fields: list[str] | None = None, limit: int = 50
     ) -> list[dict[str, Any]]:

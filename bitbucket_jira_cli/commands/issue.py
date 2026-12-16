@@ -1,7 +1,8 @@
-"""`bj issue` — Jira issues (search, view, create, edit, transition, comment)."""
+"""`bj issue` — Jira issues (search, view, create, edit, move, transition, comment)."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING
 from typing import Annotated
@@ -48,6 +49,8 @@ issue_app = typer.Typer(help="Manage Jira issues.", no_args_is_help=True)
 
 _ISSUE_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*-\d+$")
 _DEFAULT_LINK_TYPE = "Relates"
+_BULK_POLL_SECONDS = 1.0
+_BULK_DONE = frozenset({"COMPLETE", "FAILED", "CANCELLED", "DEAD"})
 
 JsonOpt = Annotated[bool, typer.Option("--json", help="Output raw JSON.")]
 JqOpt = Annotated[str | None, typer.Option("--jq", "-q", help="Filter JSON with a jq expression.")]
@@ -352,6 +355,106 @@ def edit(  # noqa: C901 — orchestrates many optional field updates.
 
     run_with_status("Updating…", _run())
     success(f"Updated {resolved}")
+
+
+def _issue_type_id(project: dict[str, Any], name: str) -> tuple[str, bool]:
+    """The id of a project's issue type by name (case-insensitive), and whether it's a sub-task."""
+    types = project.get("issueTypes", [])
+    for issue_type in types:
+        if str(issue_type.get("name", "")).lower() == name.strip().lower():
+            return str(issue_type["id"]), bool(issue_type.get("subtask"))
+    names = ", ".join(str(t.get("name")) for t in types)
+    msg = f"Project {project.get('key')} has no issue type '{name}'. Available: {names}."
+    raise BjError(msg)
+
+
+async def _move_mapping(
+    client: JiraClient, keys: list[str], issue_type: str, parent: str | None
+) -> dict[str, dict[str, Any]]:
+    """Build the bulk move ``targetToSourcesMapping``: one target per source project."""
+    by_project: dict[str, list[str]] = {}
+    for key in keys:
+        issue = await client.get_issue(key, fields=["project"])
+        by_project.setdefault(issue["fields"]["project"]["key"], []).append(key)
+    mapping: dict[str, dict[str, Any]] = {}
+    for project_key, project_keys in by_project.items():
+        type_id, is_subtask = _issue_type_id(await client.get_project(project_key), issue_type)
+        if is_subtask and not parent:
+            msg = f"'{issue_type}' is a sub-task type, so --parent is required."
+            raise BjError(msg)
+        target = ",".join([project_key, type_id, *([parent] if parent else [])])
+        mapping[target] = {
+            "issueIdsOrKeys": project_keys,
+            "inferClassificationDefaults": True,
+            "inferFieldDefaults": True,
+            "inferStatusDefaults": True,
+            "inferSubtaskTypeDefault": True,
+        }
+    return mapping
+
+
+async def _wait_for_bulk_task(client: JiraClient, task_id: str) -> dict[str, Any]:
+    while True:
+        task = await client.get_bulk_task(task_id)
+        if task.get("status") in _BULK_DONE:
+            return task
+        await asyncio.sleep(_BULK_POLL_SECONDS)
+
+
+def _bulk_failures(task: dict[str, Any]) -> list[str]:
+    """Readable reasons why a finished bulk task did not move every issue."""
+    failures = [
+        f"issue {issue_id}: {'; '.join(map(str, reasons))}"
+        for issue_id, reasons in (task.get("failedAccessibleIssues") or {}).items()
+    ]
+    invalid = task.get("invalidOrInaccessibleIssueCount")
+    if invalid:
+        failures.append(f"{invalid} issue(s) invalid or inaccessible")
+    if task.get("status") != "COMPLETE":
+        failures.append(f"task ended with status {task.get('status')}")
+    return failures
+
+
+@issue_app.command()
+def move(
+    keys: Annotated[list[str], typer.Argument(help="Issue keys to move.")],
+    issue_type: Annotated[
+        str, typer.Option("--type", "-t", help="Target issue type, e.g. Story or Subtask.")
+    ],
+    parent: Annotated[
+        str | None,
+        typer.Option("--parent", help="New parent issue key (required for sub-task types)."),
+    ] = None,
+    notify: Annotated[
+        bool,
+        typer.Option(
+            "--notify/--no-notify",
+            help="Email watchers about the change. --no-notify needs Jira admin rights.",
+        ),
+    ] = True,
+    as_json: JsonOpt = False,
+    jq: JqOpt = None,
+) -> None:
+    """Change the issue type or parent of issues, e.g. turn a story into a sub-task."""
+    config = load_config()
+    resolved = [key.upper() for key in keys]
+    parent_ref = _parent_ref(parent) if parent else {}
+    parent_key = parent_ref.get("key") or parent_ref.get("id")
+
+    async def _run() -> dict[str, Any]:
+        async with jira_client(config) as client:
+            mapping = await _move_mapping(client, resolved, issue_type, parent_key)
+            task_id = await client.bulk_move_issues(mapping, notify=notify)
+            return await _wait_for_bulk_task(client, task_id)
+
+    task = run_with_status("Moving…", _run())
+    failures = _bulk_failures(task)
+    if failures:
+        msg = "Move incomplete: " + "; ".join(failures)
+        raise BjError(msg)
+    if not emit(task, as_json=as_json, jq=jq):
+        where = f" under {parent_key}" if parent_key else ""
+        success(f"Moved {', '.join(resolved)} to {issue_type}{where}")
 
 
 @issue_app.command()
