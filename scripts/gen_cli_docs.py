@@ -86,6 +86,14 @@ DESCRIPTIONS: dict[str, str] = {
         "View a Jira issue. With no key, the key is read from the current git "
         "branch name."
     ),
+    "issue move": (
+        "Change the issue type or the parent of one or more issues, which "
+        "`bj issue edit` cannot do because Jira's edit API refuses it. Use it to turn "
+        "a story into a sub-task of another issue, or a sub-task back into a story. "
+        "Each issue stays in its project. bj starts a Jira bulk move and waits until "
+        "it finishes. A sub-task type needs `--parent`. `--no-notify` skips the "
+        "notification email, which Jira only allows for admins."
+    ),
     "issue link": (
         "Link an issue to another issue, or attach a URL to it. A target that "
         "looks like an issue key creates an issue link; anything starting with "
@@ -273,6 +281,13 @@ EXAMPLES: dict[str, list[str]] = {
         "",
         "# A story under an epic",
         'bj issue create --project PROJ --type Story --parent PROJ-10 --summary "Login page"',
+    ],
+    "issue move": [
+        "# Turn a story into a sub-task of PROJ-42",
+        "bj issue move PROJ-43 --type Subtask --parent PROJ-42",
+        "",
+        "# Turn sub-tasks back into stories",
+        "bj issue move PROJ-43 PROJ-44 --type Story",
     ],
     "issue transition": [
         "# List available transitions",

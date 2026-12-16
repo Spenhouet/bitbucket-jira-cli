@@ -221,6 +221,14 @@ bj issue create --project PROJ --type Subtask --parent PROJ-42 --summary "..."
 bj issue edit PROJ-42 --field Parent=PROJ-1
 ```
 
+- `issue edit` cannot change the issue type, or turn an issue into a sub-task
+  (or back). Use `issue move`, which runs a Jira bulk move and waits for it:
+
+```bash
+bj issue move PROJ-43 --type Subtask --parent PROJ-42
+bj issue move PROJ-43 --type Story
+```
+
 - `--field` takes plain values for every field type, including multi-value fields
   such as fix versions, components, labels and linked issues. Separate the values
   with commas; `bj` reads the field's schema off the issue and sends each one in

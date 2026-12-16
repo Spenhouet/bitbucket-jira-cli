@@ -21,6 +21,7 @@ bj issue <command> [OPTIONS]
 | [`view`](view.md) | View a Jira issue. |
 | [`create`](create.md) | Create a Jira issue. |
 | [`edit`](edit.md) | Edit a Jira issue: summary, description, assignee, labels, priority, or any --field. |
+| [`move`](move.md) | Change the issue type or parent of issues, e.g. turn a story into a sub-task. |
 | [`comment`](comment.md) | Add a comment to a Jira issue. |
 | [`link`](link.md) | Link an issue to another issue, or attach a URL to it. |
 | [`links`](links.md) | List an issue's links: related issues and attached URLs. |

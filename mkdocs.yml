@@ -162,6 +162,7 @@ nav:
           - view: reference/issue/view.md
           - create: reference/issue/create.md
           - edit: reference/issue/edit.md
+          - move: reference/issue/move.md
           - comment: reference/issue/comment.md
           - link: reference/issue/link.md
           - links: reference/issue/links.md
