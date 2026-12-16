@@ -64,8 +64,24 @@ class BaseAsyncClient:
             if body.get("errorMessages"):
                 return "; ".join(body["errorMessages"])
             if body.get("errors"):
-                return "; ".join(f"{k}: {v}" for k, v in body["errors"].items())
+                return BaseAsyncClient._jira_errors(body["errors"])
         return response.text[:300] or response.reason_phrase
+
+    @staticmethod
+    def _jira_errors(errors: Any) -> str:
+        """Join Jira's ``errors``: a field-to-message map, or a list of error objects.
+
+        Most endpoints send ``{"field": "message"}``; the bulk APIs send
+        ``[{"message": ...}, ...]``.
+        """
+        if isinstance(errors, dict):
+            return "; ".join(f"{k}: {v}" for k, v in errors.items())
+        if isinstance(errors, list):
+            return "; ".join(
+                str(e["message"]) if isinstance(e, dict) and e.get("message") else str(e)
+                for e in errors
+            )
+        return str(errors)
 
     async def request(
         self,
